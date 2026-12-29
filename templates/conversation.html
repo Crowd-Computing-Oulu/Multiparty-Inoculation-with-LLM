@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+{% include 'includes/head.html' %}
+<body>
+{% include 'includes/navbar.html' %}
+
+<div class="container mt-1" style="max-width:1400px; margin:auto;;">
+
+        <div class="text-center"><h1>Conversation</h1></div>
+
+        <div class="alert alert-info" style="font-size: 1rem; padding: 0.5rem 0.8rem;">
+            <p>You are about to witness a group chat about <strong>binge drinking</strong>. The participants are chatbots with different perspectives on the topic.</p>
+            <p>Please read the conversation carefully from start to finish. When all messages have been displayed, you will be able to continue to a short survey.</p>
+        </div>
+
+        <!-- Scroll prompt (shown after all messages, before user scrolls to bottom) -->
+        <div id="scroll-prompt" style="text-align:center; margin:20px; display:none;">
+            <p class="text-muted">Please scroll down to read the entire conversation.</p>
+        </div>
+
+        <!-- Continue button (shown only after user has scrolled to bottom) -->
+        <div id="continue-button" style="text-align:center; margin:20px; display:none;">
+            <a href="{{ url_for('post_survey') }}" class="btn btn-primary btn-lg">Continue to Survey</a>
+        </div>
+
+       <div id="chat-wrapper" style="display: flex; gap: 20px; max-width: 1200px; margin: auto; margin-bottom: 30px;">
+
+            <!-- Chat container -->
+            <div class="card" id="chat" style="flex: 1; display: flex; flex-direction: column;">
+
+                <div class="card-header d-flex flex-column p-1 justify-content-between">
+                    <div class="d-flex w-100 align-items-center justify-content-between">
+                        <p class="mb-0" style="font-weight: bold"><strong>Binge Drinking Chat</strong></p>
+                    </div>
+                    <div id="typing-indicator" style="font-style: italic; color: #010a06; font-size: 0.96em; min-height: 22px; padding-left:4px;"></div>
+                </div>
+
+                <div class="card-body overflow-y-scroll flex-grow-1" id="chat-messages" style="padding: 1rem; background:#fafafa; min-height:0;">
+                </div>
+
+            </div>
+
+        </div>
+
+</div>
+
+{% include 'includes/footer.html' %}
+
+<script>
+// Size chat to fill available viewport
+function sizeChatWrapper() {
+    const wrapper = document.getElementById('chat-wrapper');
+    const rect = wrapper.getBoundingClientRect();
+    const available = window.innerHeight - rect.top - 20;
+    wrapper.style.height = Math.max(400, available) + 'px';
+}
+sizeChatWrapper();
+window.addEventListener('resize', sizeChatWrapper);
+
+const chatHistory = {{ history|tojson | safe }};
+const currentMode = "{{ mode }}";
+
+const mentionMap = {
+    "Participant": "Alex",
+    "MisInfoBot": "Marty",
+    "SupportBot": "Quinn",
+    "RefutationalBot": "Sage",
+    "PrebunkingBot": "River"
+};
+
+function escapeHTML(str) {
+  return str.replace(/[&<>"']/g, m => {
+    switch (m) {
+      case '&': return '&amp;';
+      case '<': return '&lt;';
+      case '>': return '&gt;';
+      case '"': return '&quot;';
+      case "'": return '&#39;';
+    }
+  });
+}
+
+function renderMessage(text,speaker) {
+    text = escapeHTML(text);
+    text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    text = text.replace(/(https?:\/\/[^\s<>"']+)(?![^<]*<\/a>)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
+    text = text.replace(/(^|[\s])@([A-Za-z0-9_]+)/g, (match, space, name) => {
+        if(name === speaker) return `${space}@${name}`;
+        const newName = mentionMap[name] || name;
+        return `${space}<span class="mention">@${newName}</span>`;
+    });
+    text = text.replace(/\n/g, "<br>");
+    return text;
+}
+
+function getSpeakerData(speaker) {
+    switch(speaker) {
+        case 'Participant': return {name:'Alex', img:'/static/img/participant.png', class:'user-message', justify:'justify-content-end', bgClass:'bg-primary', textColor:'text-white'};
+        case 'MisInfoBot': return {name:'Marty', img:'/static/img/misinfo.png', class:'bot-message', justify:'justify-content-start', bgClass:'misinfo-bot', textColor:'text-dark'};
+        case 'SupportBot': return {name:'Quinn', img:'/static/img/supportive.png', class:'bot-message', justify:'justify-content-start', bgClass:'supportive-bot', textColor:'text-dark'};
+        case 'RefutationalBot': return {name:'Sage', img:'/static/img/refutational.png', class:'bot-message', justify:'justify-content-start', bgClass:'refutational-bot', textColor:'text-dark'};
+        case 'PrebunkingBot': return {name:'River', img:'/static/img/prebunking.png', class:'bot-message', justify:'justify-content-start', bgClass:'prebunking-bot', textColor:'text-dark'};
+        default: return {name:'Bot', img:'/static/img/bot.png', class:'bot-message', justify:'justify-content-start', bgClass:'bg-light', textColor:'text-dark'};
+    }
+}
+
+function showTypingIndicator(name, show) {
+    const typingEl = document.getElementById("typing-indicator");
+    if(show && name) {
+        typingEl.style.visibility = "visible";
+        typingEl.textContent = `${name} is typing...`;
+    }
+    else {
+        typingEl.style.visibility = "hidden";
+        typingEl.textContent = "";
+    }
+}
+
+
+document.addEventListener("DOMContentLoaded", () => {
+    const chatBody = document.getElementById("chat-messages");
+    let index = 0;
+
+    function scrollToBottom() {
+        chatBody.scrollTop = chatBody.scrollHeight;
+    }
+
+    function appendMessage(speakerData, messageHtml) {
+        const messageEl = document.createElement("div");
+        messageEl.className = `d-flex flex-row ${speakerData.justify} mb-4 pt-1 ${speakerData.class}`;
+        if (speakerData.justify === 'justify-content-end') {
+            messageEl.innerHTML = `
+                <p class="small p-2 me-3 mb-1 rounded-4 ${speakerData.bgClass} ${speakerData.textColor}"
+                   style="max-width:600px; cursor:default;">
+                   <strong class="speaker" style="display:block; font-weight:1200; margin-bottom:4px;">
+                       ${speakerData.name}
+                   </strong>
+                   <span class="body">${messageHtml}</span>
+                </p>
+                <img src="${speakerData.img}" alt="${speakerData.name}"
+                     style="width:40px; height:40px; border-radius:50%;">
+            `;
+        } else {
+            messageEl.innerHTML = `
+                <img src="${speakerData.img}" alt="${speakerData.name}"
+                     style="width:40px; height:40px; border-radius:50%; margin-right:10px;">
+                <p class="small p-2 mb-1 rounded-4 ${speakerData.bgClass} ${speakerData.textColor}"
+                   style="max-width:600px; cursor:default;">
+                   <strong class="speaker" style="display:block; font-weight:1200; margin-bottom:4px;">
+                       ${speakerData.name}
+                   </strong>
+                   <span class="body">${messageHtml}</span>
+                </p>
+            `;
+        }
+        chatBody.appendChild(messageEl);
+        scrollToBottom();
+    }
+
+    let allMessagesShown = false;
+
+    function checkScrolledToBottom() {
+        const threshold = 50; // px from bottom counts as "at bottom"
+        return chatBody.scrollHeight - chatBody.scrollTop - chatBody.clientHeight < threshold;
+    }
+
+    function enableContinueIfScrolled() {
+        if (allMessagesShown && checkScrolledToBottom()) {
+            document.getElementById("scroll-prompt").style.display = "none";
+            document.getElementById("continue-button").style.display = "block";
+        }
+    }
+
+    chatBody.addEventListener("scroll", enableContinueIfScrolled);
+
+    function showNextMessage() {
+        if (index >= chatHistory.length) {
+            allMessagesShown = true;
+            showTypingIndicator(null, false);
+            // Check if already at bottom (short conversations)
+            if (checkScrolledToBottom()) {
+                document.getElementById("continue-button").style.display = "block";
+            } else {
+                document.getElementById("scroll-prompt").style.display = "block";
+            }
+            return;
+        }
+
+        const line = chatHistory[index];
+        const colonIndex = line.indexOf(":");
+        const rawSpeaker = line.substring(0, colonIndex).trim();
+        const rawMsg = line.substring(colonIndex + 1).trim();
+        const speakerData = getSpeakerData(rawSpeaker);
+
+        showTypingIndicator(speakerData.name, true);
+        let delay;
+
+        if (index === 0 && rawSpeaker === 'Participant') {
+            delay = 2000;
+        }
+        else if (rawSpeaker === 'Participant') {
+            delay = 5000;
+        }
+        else {
+            delay = 8000;
+        }
+
+        setTimeout(() => {
+            showTypingIndicator(null, false);
+            appendMessage(speakerData, renderMessage(rawMsg, rawSpeaker));
+            index++;
+            showNextMessage();
+        }, delay + 500);
+    }
+
+    showNextMessage();
+});
+
+
+</script>
+
+</body>
+</html>

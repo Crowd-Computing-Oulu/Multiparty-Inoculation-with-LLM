@@ -1,0 +1,36 @@
+# macOS
+.DS_Store
+
+# Python cache files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environment
+venv/
+env/
+.venv/
+
+# Logs
+*.log
+
+# Databases (may contain participant data)
+*.db
+
+# Editor files
+*.swp
+*.swo
+.idea/
+.vscode/
+
+# Thesis
+thesis/
+
+# Environment variables
+.env
+
+# Claude Code
+CLAUDE.md
+
+# Docs / brainstorming
+docs/
